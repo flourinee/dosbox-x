@@ -420,7 +420,11 @@ int zipOutOpenFile(zipFile zf,const char *zfname,zip_fileinfo &zi,const bool com
 }
 
 void SaveState::save(size_t slot) { //throw (Error)
-	if (slot >= SLOT_COUNT*MAX_PAGE)  return;
+	save(slot,true);
+}
+
+bool SaveState::save(size_t slot,bool interactive) {
+	if (slot >= SLOT_COUNT*MAX_PAGE) return false;
 #ifdef C_SDL2
         SDL_PauseAudioDevice(SDL2_AudioDevice, 0);
 #else
@@ -429,15 +433,15 @@ void SaveState::save(size_t slot) { //throw (Error)
 	bool save_err=false;
 	if((MEM_TotalPages()*4096/1024/1024)>1024) {
 		LOG_MSG("Stopped. 1 GB is the maximum memory size for saving/loading states.");
-		notifyError("Unsupported memory size for saving states.", false);
-		return;
+		if (interactive) notifyError("Unsupported memory size for saving states.", false);
+		return false;
 	}
 	bool compresssaveparts = static_cast<Section_prop *>(control->GetSection("dosbox"))->Get_bool("compresssaveparts");
 	const char *save_remark = "";
 #if !defined(HX_DOS)
 	if (auto_save_state)
 		save_remark = "Auto-save";
-	else if (!noremark_save_state) {
+	else if (interactive && !noremark_save_state) {
 		/* NTS: tinyfd_inputBox() returns a string from an internal statically declared char array.
 		 *      It is not necessary to free the return string, but it is important to understand that
 		 *      the next call to tinyfd_inputBox() will obliterate the previously returned string.
@@ -457,7 +461,7 @@ void SaveState::save(size_t slot) { //throw (Error)
 		MAPPER_ReleaseAllKeys();
 		GFX_LosingFocus();
 		if (fs&&!GFX_IsFullscreen()) GFX_SwitchFullScreen();
-		if (new_remark==NULL) return;
+		if (new_remark==NULL) return false;
 		new_remark=trim(new_remark);
 		if (strlen(new_remark)>30) new_remark[30]=0;
 		save_remark = new_remark;
@@ -569,10 +573,12 @@ done:
 
 	if (!dos_kernel_disabled) flagged_backup((char *)save.c_str());
 
-	if (save_err)
-		notifyError(MSG_Get("SAVE_FAILED"));
+	if (save_err) {
+		if (interactive) notifyError(MSG_Get("SAVE_FAILED"));
+	}
 	else
 		LOG_MSG("[%s]: Saved. (Slot %d)", getTime().c_str(), (int)slot+1);
+	return !save_err;
 }
 
 void savestatecorrupt(const char* part) {
@@ -593,12 +599,17 @@ bool loadstateconfirm(int ind) {
 }
 
 void SaveState::load(size_t slot) const { //throw (Error)
+	load(slot,true);
+}
+
+bool SaveState::load(size_t slot,bool interactive) const {
+	if (slot >= SLOT_COUNT*MAX_PAGE) return false;
 	//	if (isEmpty(slot)) return;
 	bool load_err=false;
 	if((MEM_TotalPages()*4096/1024/1024)>1024) {
 		LOG_MSG("Stopped. 1 GB is the maximum memory size for saving/loading states.");
-		notifyError("Unsupported memory size for loading states.", false);
-		return;
+		if (interactive) notifyError("Unsupported memory size for loading states.", false);
+		return false;
 	}
 #ifdef C_SDL2
         SDL_PauseAudioDevice(SDL2_AudioDevice, 0);
@@ -622,9 +633,9 @@ void SaveState::load(size_t slot) const { //throw (Error)
 	check_slot.open(save.c_str(), std::ifstream::in);
 	if(check_slot.fail()) {
 		LOG_MSG("No saved slot - %d (%s)",(int)slot+1,save.c_str());
-		notifyError(use_save_file&&savefilename.size()?"The selected save file is currently empty.":"The selected save slot is an empty slot.", false);
+		if (interactive) notifyError(use_save_file&&savefilename.size()?"The selected save file is currently empty.":"The selected save slot is an empty slot.", false);
 		load_err=true;
-		return;
+		return false;
 	}
 	check_slot.close();
     LOG_MSG("Loading state from slot: %d (%s)", (int)slot + 1, save.c_str());
@@ -663,7 +674,7 @@ void SaveState::load(size_t slot) const { //throw (Error)
 		if (strcasecmp(buffer,emulatorversion.c_str())) {
 			loadstate_detail_saved = strlen(buffer) ? std::string(buffer) : std::string("(none)");
 			loadstate_detail_current = emulatorversion;
-			if(!force_load_state&&!loadstateconfirm(0)) {
+			if(!force_load_state&&(!interactive||!loadstateconfirm(0))) {
 				LOG_MSG("Aborted. Check your DOSBox-X version: %s",buffer);
 				load_err=true;
 				goto done;
@@ -686,7 +697,9 @@ void SaveState::load(size_t slot) const { //throw (Error)
 			buffer[length]='\0';
 			loadstate_detail_saved = length ? std::string(buffer) : std::string("(none)");
 			loadstate_detail_current = RunningProgram.empty() ? std::string("(none)") : RunningProgram;
-			if(!force_load_state&&!loadstateconfirm(1)) {
+			// A QA cold restore starts the same verified machine and media;
+			// the saved foreground program is itself part of the snapshot.
+			if(interactive && !force_load_state && !loadstateconfirm(1)) {
 				LOG_MSG("Aborted. Check your program name: %s",buffer);
 				load_err=true;
 				goto done;
@@ -729,7 +742,7 @@ void SaveState::load(size_t slot) const { //throw (Error)
 				snprintf(tmp,sizeof(tmp),"%d MB",current_mb);
 				loadstate_detail_current = tmp;
 			}
-			if(!force_load_state&&!loadstateconfirm(2)) {
+			if(!force_load_state&&(!interactive||!loadstateconfirm(2))) {
 				int size=atoi(buffer)*4096/1024/1024;
 				LOG_MSG("Aborted. Check your memory size: %d MB", size);
 				load_err=true;
@@ -755,7 +768,7 @@ void SaveState::load(size_t slot) const { //throw (Error)
 			buffer[length]='\0';
 			loadstate_detail_saved = length ? std::string(buffer) : std::string("(none)");
 			loadstate_detail_current = std::string(str);
-			if(!force_load_state&&!loadstateconfirm(3)) {
+			if(!force_load_state&&(!interactive||!loadstateconfirm(3))) {
 				LOG_MSG("Aborted. Check your machine type: %s",buffer);
 				load_err=true;
 				goto done;
@@ -782,9 +795,19 @@ done:
 		if (err != UNZ_OK) load_err = true;
 	}
 
-	if (!dos_kernel_disabled) flagged_restore((char *)save.c_str());
+	if (!load_err && !dos_kernel_disabled) flagged_restore((char *)save.c_str());
 	if (!load_err) LOG_MSG("[%s]: Loaded. (Slot %d)", getTime().c_str(), (int)slot+1);
+	return !load_err;
 }
+
+#if C_DEBUG
+bool QA_SaveSlot(unsigned slot,bool load) {
+	bool Get_Custom_SaveDir(std::string&);
+	std::string directory;
+	if (use_save_file || !Get_Custom_SaveDir(directory) || directory.empty()) return false;
+	return load ? SaveState::instance().load(slot,false) : SaveState::instance().save(slot,false);
+}
+#endif
 
 bool SaveState::isEmpty(size_t slot) const {
 	if (slot >= SLOT_COUNT*MAX_PAGE) return true;

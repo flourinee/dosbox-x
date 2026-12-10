@@ -27,6 +27,7 @@
 #include "logging.h"
 #include "video.h"
 #include "render.h"
+#include "../debug/debug_qa.h"
 #include "setup.h"
 #include "control.h"
 #include "mapper.h"
@@ -439,7 +440,11 @@ bool RENDER_StartUpdate(void) {
             render.fullFrame = true;
         } else {
             RENDER_DrawLine = RENDER_StartLineHandler;
-            if (GCC_UNLIKELY(CaptureState & (CAPTURE_IMAGE|CAPTURE_VIDEO))) 
+            if (GCC_UNLIKELY(CaptureState & (CAPTURE_IMAGE|CAPTURE_VIDEO))
+#if C_DEBUG
+                || QA_Active()
+#endif
+            )
                 render.fullFrame = true;
             else
                 render.fullFrame = false;
@@ -488,6 +493,12 @@ void RENDER_EndUpdate( bool abort ) {
         GFX_EndUpdate(nullptr);
     }
     else {
+#if C_DEBUG
+        if (!abort && render.active && QA_Active())
+            QA_Frame(render.src.width,render.src.height,render.src.bpp,render.scale.cachePitch,
+                     scalerSourceCacheBuffer,reinterpret_cast<const uint8_t*>(&render.pal.rgb),
+                     render.src.dblw,render.src.dblh);
+#endif
         if (GCC_UNLIKELY(CaptureState & (CAPTURE_IMAGE|CAPTURE_VIDEO))) {
             Bitu pitch, flags;
             flags = 0;
@@ -1124,6 +1135,9 @@ void RENDER_CalcDoubleWidthHeight(Bitu width, Bitu height, double scrn_ratio, bo
 }
 
 void RENDER_SetSize(Bitu width,Bitu height,Bitu bpp,float fps,double scrn_ratio) {
+#if C_DEBUG
+    QA_InvalidateFrame();
+#endif
     RENDER_Halt( );
     if (!width || !height) {
         LOG(LOG_MISC,LOG_WARN)("RENDER_SetSize() rejected video mode %u x %u",(unsigned int)width,(unsigned int)height);

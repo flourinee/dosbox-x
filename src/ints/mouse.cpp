@@ -812,6 +812,21 @@ void DrawCursor() {
 
 void pc98_mouse_movement_apply(int x,int y);
 
+#if C_DEBUG
+// Native render coordinates, independent of the host cursor and window focus.
+// PC-98 bus-mouse games consume deltas even without an installed INT 33h driver.
+void QA_MouseMove(int x,int y,unsigned width,unsigned height,bool relative) {
+    extern bool user_cursor_locked;
+    if (!width || !height) return;
+    const float nx = relative ? 0.0f : float(x)/float(width > 1 ? width-1 : 1);
+    const float ny = relative ? 0.0f : float(y)/float(height > 1 ? height-1 : 1);
+    const float dx = relative ? float(x) : nx*mouse.max_x-mouse.x;
+    const float dy = relative ? float(y) : ny*mouse.max_y-mouse.y;
+    if (IS_PC98_ARCH && !user_cursor_locked) pc98_mouse_movement_apply(int(dx),int(dy));
+    Mouse_CursorMoved(dx,dy,nx,ny,relative);
+}
+#endif
+
 #if !defined(C_SDL2)
 bool GFX_IsFullscreen(void);
 #else

@@ -10060,6 +10060,7 @@ int flagged_restore(char* zip)
 				if (g_flagged_files[i] != NULL) {
 					if (DOS_FindDevice(("\""+std::string(g_flagged_files[i])+"\"").c_str()) != DOS_DEVICES) {
 						LOG_MSG(MSG_Get("SHELL_CMD_FILE_NOT_FOUND"),g_flagged_files[i]);
+						++i;
 						continue;
 					}
 

@@ -5940,6 +5940,10 @@ bool gfx_in_mapper = false;
 
 
 void GFX_Events() {
+#if C_DEBUG
+    extern void QA_Idle();
+    QA_Idle();
+#endif
     CheckMapperKeyboardLayout();
 #if defined(C_SDL2) /* SDL 2.x---------------------------------- */
     //Don't poll too often. This can be heavy on the OS, especially Macs.

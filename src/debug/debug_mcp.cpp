@@ -1,4 +1,5 @@
 #include "debug_mcp.h"
+#include "debug_qa.h"
 
 #include "config.h"
 
@@ -40,6 +41,7 @@ constexpr size_t MAX_RECEIVE_BUFFER = 1024 * 1024;
 
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_connected{false};
+std::atomic<bool> g_qa_reset{false};
 
 uint16_t g_port = 0;
 
@@ -158,6 +160,15 @@ std::vector<std::string> EndCapture()
 void CloseConnection()
 {
     g_connected.store(false);
+    g_qa_reset.store(true);
+    {
+        std::lock_guard<std::mutex> lock(g_incoming_mutex);
+        g_incoming.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_outgoing_mutex);
+        g_outgoing.clear();
+    }
 
     if (g_socket) {
         if (g_socket_set)
@@ -556,6 +567,12 @@ void ProcessControlCommand(const std::string& line)
         SendResponse(request.id, true, {"PONG"});
         return;
     }
+    if (request.command == "EXEC" && request.payload.compare(0,3,"QA ") == 0) {
+        std::vector<std::string> reply;
+        const bool ok=QA_Command(request.payload.substr(3),reply);
+        SendResponse(request.id,ok,reply);
+        return;
+    }
 
     if (request.command == "EXEC" &&
             IsResumeDebuggerCommand(request.payload)) {
@@ -669,6 +686,7 @@ void ControlServer_SendEvent(
 
 void ControlServer_Poll()
 {
+    if (g_qa_reset.exchange(false)) QA_Reset();
     std::string command;
     while (PopIncoming(command)) {
         std::fprintf(stderr,
